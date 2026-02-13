@@ -12,37 +12,31 @@ export class CommitMessageGenerator {
         this.config = config;
     }
 
-    async generateCommitMessage(diff: string): Promise<string> {
+    async generateCommitMessage(diff: string, provider: string, model: string): Promise<string> {
         const prompt = buildCommitPrompt(diff);
 
-        // Try OpenAI first
-        if (this.config.openaiApiKey) {
-            return await this.generateWithOpenAI(prompt);
+        switch (provider) {
+            case 'openai':
+                return await this.generateWithOpenAI(prompt, model);
+            case 'anthropic':
+                return await this.generateWithAnthropic(prompt, model);
+            case 'google':
+                return await this.generateWithGemini(prompt, model);
+            default:
+                throw new Error('No valid provider selected');
         }
-
-        // Try Anthropic Claude
-        if (this.config.anthropicApiKey) {
-            return await this.generateWithAnthropic(prompt);
-        }
-
-        // Try Google Gemini
-        if (this.config.googleApiKey) {
-            return await this.generateWithGemini(prompt);
-        }
-
-        throw new Error('No API key configured');
     }
 
-    private async generateWithOpenAI(prompt: string): Promise<string> {
+    private async generateWithOpenAI(prompt: string, model: string): Promise<string> {
         try {
-            logger.info('Generating commit message with OpenAI...');
+            logger.info(`Generating commit message with OpenAI (${model})...`);
 
             const openai = new OpenAI({
                 apiKey: this.config.openaiApiKey,
             });
 
             const response = await openai.chat.completions.create({
-                model: 'gpt-4o-mini',
+                model,
                 messages: [
                     {
                         role: 'user',
@@ -66,16 +60,16 @@ export class CommitMessageGenerator {
         }
     }
 
-    private async generateWithAnthropic(prompt: string): Promise<string> {
+    private async generateWithAnthropic(prompt: string, model: string): Promise<string> {
         try {
-            logger.info('Generating commit message with Anthropic Claude...');
+            logger.info(`Generating commit message with Anthropic Claude (${model})...`);
 
             const anthropic = new Anthropic({
                 apiKey: this.config.anthropicApiKey,
             });
 
             const response = await anthropic.messages.create({
-                model: 'claude-3-5-haiku-20241022',
+                model,
                 max_tokens: 100,
                 temperature: 0.3,
                 messages: [
@@ -99,14 +93,14 @@ export class CommitMessageGenerator {
         }
     }
 
-    private async generateWithGemini(prompt: string): Promise<string> {
+    private async generateWithGemini(prompt: string, model: string): Promise<string> {
         try {
-            logger.info('Generating commit message with Google Gemini...');
+            logger.info(`Generating commit message with Google Gemini (${model})...`);
 
             const genAI = new GoogleGenerativeAI(this.config.googleApiKey!);
-            const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+            const genModel = genAI.getGenerativeModel({ model });
 
-            const result = await model.generateContent({
+            const result = await genModel.generateContent({
                 contents: [{ role: 'user', parts: [{ text: prompt }] }],
                 generationConfig: {
                     temperature: 0.3,

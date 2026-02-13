@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
 import { Command } from 'commander';
-import { loadConfig, validateConfig } from './config/config.js';
+import { loadConfig, validateConfig, setApiKey, getAvailableProviders } from './config/config.js';
 import { GitDiffReader } from './git/diff.js';
 import { GitCommitExecutor } from './git/commit.js';
 import { CommitMessageGenerator } from './ai/generator.js';
-import { promptUserAction, UserAction } from './utils/interactive.js';
+import { promptUserAction, UserAction, promptProviderSelection, promptApiKey, promptModelSelection } from './utils/interactive.js';
 import { logger } from './utils/logger.js';
 
 const program = new Command();
@@ -18,16 +18,33 @@ program
     .action(async (options) => {
         try {
             // Load and validate configuration
-            const config = loadConfig();
-            const validation = validateConfig(config);
+            let config = loadConfig();
+            let validation = validateConfig(config);
 
-            if (!validation.isValid) {
-                logger.error(validation.error!);
-                logger.info('Copy .env.example to .env and add your API key');
+            // Prompt user to select AI provider
+            const selectedProvider = await promptProviderSelection(validation.availableProviders);
+            const provider = validation.availableProviders.find(p => p.id === selectedProvider);
+
+            if (!provider) {
+                logger.error('Invalid provider selected');
                 process.exit(1);
             }
 
-            logger.success(`Using ${validation.provider} for commit message generation`);
+            // Check if API key exists for selected provider
+            if (!provider.hasKey) {
+                logger.info(`No API key found for ${provider.name}`);
+                const apiKey = await promptApiKey(provider.name);
+                setApiKey(provider.id, apiKey);
+
+                // Reload config with new API key
+                config = loadConfig();
+                validation = validateConfig(config);
+            }
+
+            // Prompt for model selection
+            const selectedModel = await promptModelSelection(provider.name, provider.models, provider.defaultModel);
+
+            logger.success(`Using ${provider.name} (${selectedModel}) for commit message generation`);
 
             // Initialize Git operations
             const diffReader = new GitDiffReader();
@@ -56,13 +73,14 @@ program
             // Get the diff
             const diff = await diffReader.getStagedDiff();
 
-            // Generate commit message
+            // Generate commit message with selected provider and model
             const generator = new CommitMessageGenerator(config);
-            const commitMessage = await generator.generateCommitMessage(diff);
+            const commitMessage = await generator.generateCommitMessage(diff, selectedProvider, selectedModel);
 
             // Auto mode - commit immediately
             if (options.auto) {
                 logger.highlight(`\n${commitMessage}\n`);
+                console.log('Committing automatically: ', commitMessage);
                 await commitExecutor.executeCommit(commitMessage);
                 process.exit(0);
             }
